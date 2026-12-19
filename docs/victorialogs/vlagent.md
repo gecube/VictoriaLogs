@@ -923,6 +923,24 @@ via [vmalert](https://docs.victoriametrics.com/victoriametrics/vmalert/) or via 
   ./vlagent -remoteWrite.url=http://victoria-logs:9428/insert/multitenant/native
   ```
 
+[Kubernetes Collector](https://docs.victoriametrics.com/victorialogs/vlagent/#collect-kubernetes-pod-logs) can choose the tenant per Pod
+from the labels of the Pod's Namespace. Pass the names of these labels via `-kubernetesCollector.accountIDNamespaceLabel`
+and `-kubernetesCollector.projectIDNamespaceLabel` command-line flags and send the logs to `/insert/multitenant/native`.
+For example, the following command stores logs from Pods in a Namespace labeled with `tenant.example.com/account: "12"`
+and `tenant.example.com/project: "34"` into `(AccountID=12, ProjectID=34)` tenant:
+
+```sh
+./vlagent -kubernetesCollector \
+    -kubernetesCollector.accountIDNamespaceLabel=tenant.example.com/account \
+    -kubernetesCollector.projectIDNamespaceLabel=tenant.example.com/project \
+    -remoteWrite.url=http://victoria-logs:9428/insert/multitenant/native
+```
+
+The labels are read from the Namespace object returned by Kubernetes API, so a Pod cannot change the tenant for its own logs.
+Logs from Namespaces without the configured labels, or with invalid label values, are stored into the tenant
+set via `-kubernetesCollector.tenantID` command-line flag (`0:0` by default). The labels of a Namespace are read
+when `vlagent` starts collecting logs from a container, so changes to them apply to containers started afterwards.
+
 ## Troubleshooting
 
 - It is recommended [setting up the official Grafana dashboard](https://docs.victoriametrics.com/victorialogs/vlagent/#monitoring) in order to monitor the state of `vlagent`.

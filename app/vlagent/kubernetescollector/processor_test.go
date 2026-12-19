@@ -340,3 +340,69 @@ func (s *testLogRowsStorage) verify(expected string) error {
 	}
 	return nil
 }
+
+func TestGetTenantIDForCommonFields(t *testing.T) {
+	defer func() {
+		*accountIDNamespaceLabel = ""
+		*projectIDNamespaceLabel = ""
+	}()
+
+	f := func(accountLabel, projectLabel string, ns namespace, p pod, tenantIDExpected string) {
+		t.Helper()
+
+		*accountIDNamespaceLabel = accountLabel
+		*projectIDNamespaceLabel = projectLabel
+
+		commonFields := getCommonFields(node{}, ns, p, containerStatus{})
+		tenantID := getTenantIDForCommonFields(commonFields)
+		if s := tenantID.String(); s != tenantIDExpected {
+			t.Fatalf("unexpected tenantID; got %s; want %s", s, tenantIDExpected)
+		}
+	}
+
+	nsWithLabels := func(labels map[string]string) namespace {
+		var ns namespace
+		ns.Metadata.Labels = labels
+		return ns
+	}
+	tenantLabels := nsWithLabels(map[string]string{
+		"example.com/account": "1002",
+		"example.com/project": "3",
+	})
+
+	// Flags are not set - the default tenant
+	f("", "", tenantLabels, pod{}, "{accountID=0,projectID=0}")
+
+	// Both labels are set at the Namespace
+	f("example.com/account", "example.com/project", tenantLabels, pod{}, "{accountID=1002,projectID=3}")
+
+	// Only the AccountID label is configured - ProjectID is taken from the default tenant
+	f("example.com/account", "", tenantLabels, pod{}, "{accountID=1002,projectID=0}")
+
+	// The Namespace has no labels - the default tenant
+	f("example.com/account", "example.com/project", namespace{}, pod{}, "{accountID=0,projectID=0}")
+
+	// The Namespace has only one of the configured labels - the default tenant
+	f("example.com/account", "example.com/project", nsWithLabels(map[string]string{
+		"example.com/account": "1002",
+	}), pod{}, "{accountID=0,projectID=0}")
+
+	// Invalid label values - the default tenant
+	f("example.com/account", "example.com/project", nsWithLabels(map[string]string{
+		"example.com/account": "foo",
+		"example.com/project": "3",
+	}), pod{}, "{accountID=0,projectID=0}")
+	f("example.com/account", "example.com/project", nsWithLabels(map[string]string{
+		"example.com/account": "4294967296",
+		"example.com/project": "3",
+	}), pod{}, "{accountID=0,projectID=0}")
+
+	// Pod labels with the same names cannot set the tenant
+	var p pod
+	p.Metadata.Labels = map[string]string{
+		"example.com/account": "7",
+		"example.com/project": "8",
+	}
+	f("example.com/account", "example.com/project", namespace{}, p, "{accountID=0,projectID=0}")
+	f("example.com/account", "example.com/project", tenantLabels, p, "{accountID=1002,projectID=3}")
+}

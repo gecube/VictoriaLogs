@@ -24,6 +24,14 @@ import (
 var (
 	tenantID = flag.String("kubernetesCollector.tenantID", "0:0",
 		"Default tenant ID to use for logs collected from Kubernetes pods in format: <accountID>:<projectID>. See https://docs.victoriametrics.com/victorialogs/vlagent/#multitenancy")
+	accountIDNamespaceLabel = flag.String("kubernetesCollector.accountIDNamespaceLabel", "",
+		"Optional name of the Namespace label holding the AccountID for logs collected from Pods in this Namespace. "+
+			"If the label is missing or holds an invalid value, then -kubernetesCollector.tenantID is used. "+
+			"See https://docs.victoriametrics.com/victorialogs/vlagent/#multitenancy")
+	projectIDNamespaceLabel = flag.String("kubernetesCollector.projectIDNamespaceLabel", "",
+		"Optional name of the Namespace label holding the ProjectID for logs collected from Pods in this Namespace. "+
+			"If the label is missing or holds an invalid value, then -kubernetesCollector.tenantID is used. "+
+			"See https://docs.victoriametrics.com/victorialogs/vlagent/#multitenancy")
 	ignoreFields     = flagutil.NewArrayString("kubernetesCollector.ignoreFields", "Fields to ignore across logs ingested from Kubernetes")
 	decolorizeFields = flagutil.NewArrayString("kubernetesCollector.decolorizeFields", "Fields to remove ANSI color codes across logs ingested from Kubernetes")
 	msgField         = flagutil.NewArrayString("kubernetesCollector.msgField", "Fields that may contain the _msg field. "+
@@ -78,6 +86,10 @@ type logFileProcessor struct {
 // newLogFileProcessor returns a new logFileProcessor for the given storage.
 // commonFields must not be modified as they can be accessed from multiple goroutines.
 func newLogFileProcessor(storage insertutil.LogRowsStorage, commonFields []logstorage.Field) *logFileProcessor {
+	// The tenant is chosen before the common fields are filtered below,
+	// since Namespace labels may be excluded from the log entries.
+	tid := getTenantIDForCommonFields(commonFields)
+
 	var fs []logstorage.Field
 	for _, f := range commonFields {
 		if shouldIncludeMetadataField(f.Name) {
@@ -94,7 +106,7 @@ func newLogFileProcessor(storage insertutil.LogRowsStorage, commonFields []logst
 	return &logFileProcessor{
 		storage:             storage,
 		lr:                  lr,
-		tenantID:            getTenantID(),
+		tenantID:            tid,
 		commonFields:        commonFields,
 		commonFieldsJSONLen: commonFieldsJSONLen,
 	}
@@ -625,6 +637,52 @@ func initTenantID() {
 		logger.Fatalf("cannot parse -kubernetesCollector.tenantID=%q: %s", *tenantID, err)
 	}
 	parsedTenantID = v
+}
+
+// getTenantIDForCommonFields returns the tenant for the log file with the given commonFields.
+//
+// The tenant is taken from the Namespace labels set via -kubernetesCollector.accountIDNamespaceLabel
+// and -kubernetesCollector.projectIDNamespaceLabel. These labels are read from the Namespace object
+// returned by Kubernetes API, so the Pod itself cannot change the tenant for its logs.
+// The default tenant from -kubernetesCollector.tenantID is returned if neither flag is set,
+// or if any of the configured labels is missing or holds an invalid value.
+func getTenantIDForCommonFields(commonFields []logstorage.Field) logstorage.TenantID {
+	defaultTenantID := getTenantID()
+	if *accountIDNamespaceLabel == "" && *projectIDNamespaceLabel == "" {
+		return defaultTenantID
+	}
+
+	tid := defaultTenantID
+	if *accountIDNamespaceLabel != "" {
+		n, ok := getNamespaceLabelUint32(commonFields, *accountIDNamespaceLabel)
+		if !ok {
+			return defaultTenantID
+		}
+		tid.AccountID = n
+	}
+	if *projectIDNamespaceLabel != "" {
+		n, ok := getNamespaceLabelUint32(commonFields, *projectIDNamespaceLabel)
+		if !ok {
+			return defaultTenantID
+		}
+		tid.ProjectID = n
+	}
+	return tid
+}
+
+func getNamespaceLabelUint32(commonFields []logstorage.Field, label string) (uint32, bool) {
+	fieldName := "kubernetes.namespace_labels." + label
+	n := slices.IndexFunc(commonFields, func(f logstorage.Field) bool {
+		return f.Name == fieldName
+	})
+	if n < 0 {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(commonFields[n].Value, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(v), true
 }
 
 var extraFieldsOnce sync.Once

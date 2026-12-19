@@ -172,6 +172,8 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
      Whether to add the remote IP address as the remote_ip log field for ingested journald messages.
   -kubernetesCollector
      Whether to enable collecting logs from Kubernetes
+  -kubernetesCollector.accountIDNamespaceLabel string
+     Optional name of the Namespace label holding the AccountID for logs collected from Pods in this Namespace. If the label is missing or holds an invalid value, then -kubernetesCollector.tenantID is used. See https://docs.victoriametrics.com/victorialogs/vlagent/#multitenancy
   -kubernetesCollector.checkpointsPath string
      Path to file with checkpoints for Kubernetes logs. Checkpoints are used to persist the read offsets for Kubernetes container logs. When vlagent is restarted, it resumes reading logs from the stored offsets to avoid log duplication; if this flag isn't set, then checkpoints are saved into vlagent-kubernetes-checkpoints.json under -tmpDataPath directory
   -kubernetesCollector.decolorizeFields array
@@ -204,6 +206,8 @@ See the docs at https://docs.victoriametrics.com/victorialogs/vlagent/ .
      Fields that may contain the _msg field. Default: message,msg,log. See https://docs.victoriametrics.com/victorialogs/keyconcepts/#message-field
      Supports an array of values separated by comma or specified via multiple flags.
      Each array item can contain comma inside single-quoted or double-quoted string, {}, [] and () braces.
+  -kubernetesCollector.projectIDNamespaceLabel string
+     Optional name of the Namespace label holding the ProjectID for logs collected from Pods in this Namespace. If the label is missing or holds an invalid value, then -kubernetesCollector.tenantID is used. See https://docs.victoriametrics.com/victorialogs/vlagent/#multitenancy
   -kubernetesCollector.streamFields array
      Comma-separated list of fields to use as log stream fields for logs ingested from Kubernetes Pods. Default: kubernetes.container_name,kubernetes.pod_name,kubernetes.pod_namespace. See: https://docs.victoriametrics.com/victorialogs/keyconcepts/#stream-fields
      Supports an array of values separated by comma or specified via multiple flags.
